@@ -52,9 +52,9 @@ def perform_login(username, password):
     data = {'username': username, 'password': password}
     with requests.Session() as s:
         try:
-            s.get("https://samvidha.iare.ac.in/index", timeout=10)
-            s.post("https://samvidha.iare.ac.in/pages/login/checkUser.php", headers=headers, data=data, timeout=10)
-            response = s.get("https://samvidha.iare.ac.in/home", timeout=10)
+            s.get("https://samvidha.iare.ac.in/index", timeout=30)
+            s.post("https://samvidha.iare.ac.in/pages/login/checkUser.php", headers=headers, data=data, timeout=30)
+            response = s.get("https://samvidha.iare.ac.in/home", timeout=30)
             if '<title>IARE - Dashboard - Student</title>' in response.text:
                 print(f"[SERVER LOG] Login successful for {username}.")
                 return {'cookies': s.cookies.get_dict()}
@@ -111,7 +111,7 @@ def scrape_profile_details(username, session_cookies):
     if status != "SUCCESS": return {"error": status}
 
     try:
-        soup = BeautifulSoup(response.text, 'lxml')
+        soup = BeautifulSoup(response.text, 'html.parser')
 
         def find_detail(label):
             dt = soup.find('dt', class_='col-sm-4', string=label)
@@ -130,7 +130,7 @@ def scrape_profile_details(username, session_cookies):
             batch = f"{joining_year}-{joining_year + 4}"
         except (ValueError, IndexError):
             batch = 'N/A'
-        
+
         year_sem_raw = find_detail('Year/Sem')
         def format_year_sem(raw_str):
             if raw_str == 'N/A' or 'B.Tech' not in raw_str:
@@ -173,7 +173,7 @@ def fetch_attendance(username, session_cookies):
         return {"error": status}
 
     try:
-        soup = BeautifulSoup(response.text, 'lxml')
+        soup = BeautifulSoup(response.text, 'html.parser')
 
         # --- ✅ More robustly get "Last Date of Semester" ---
         last_sem_date = 'N/A'
@@ -233,7 +233,6 @@ def fetch_attendance(username, session_cookies):
     except Exception as e:
         return {"error": f"Failed to parse attendance HTML: {e}"}
 
-
 def fetch_timetable(username, session_cookies):
     cached_data = get_data_from_cache(username, 'tt')
     if cached_data:
@@ -244,7 +243,7 @@ def fetch_timetable(username, session_cookies):
         return {"error": status}
 
     try:
-        soup = BeautifulSoup(response.text, 'lxml')
+        soup = BeautifulSoup(response.text, 'html.parser')
         ay_select = soup.find('select', {'name': 'ay'})
         ay = ay_select.find('option').get('value') if ay_select and ay_select.find('option') else None
         sec_data_select = soup.find('select', {'name': 'sec_data'})
@@ -258,7 +257,7 @@ def fetch_timetable(username, session_cookies):
         with requests.Session() as s:
             s.cookies.update(session_cookies)
             r = s.post('https://samvidha.iare.ac.in/home?action=TT_std', data=payload, timeout=15)
-            soup = BeautifulSoup(r.text, 'lxml')
+            soup = BeautifulSoup(r.text, 'html.parser')
 
         tables = soup.find_all('table', class_='table-bordered')
         if len(tables) < 2:
@@ -363,7 +362,7 @@ def fetch_bio_log_data(username, session_cookies):
         return {"error": status}
 
     try:
-        soup = BeautifulSoup(response.text, 'lxml')
+        soup = BeautifulSoup(response.text, 'html.parser')
         table = soup.find('table', class_='table-striped')
         if not table or not table.tbody:
             return {"error": "Could not find biometric data table."}
@@ -433,7 +432,7 @@ def fetch_lab_deadlines_data(session_cookies, username):
             s.cookies.update(session_cookies)
             main_page_response = s.get(main_url, timeout=15)
             if '/index' in main_page_response.url: return {"error": "Session Expired"}
-            main_soup = BeautifulSoup(main_page_response.text, 'lxml')
+            main_soup = BeautifulSoup(main_page_response.text, 'html.parser')
             ay = main_soup.find('input', {'name': 'ay'}).get('value')
             rollno = main_soup.find('input', {'name': 'rollno'}).get('value')
             subject_options = main_soup.select('select[name="ddlsub_code"] option')
@@ -449,7 +448,7 @@ def fetch_lab_deadlines_data(session_cookies, username):
                 submitted_weeks = {item['week_no'] for item in submitted_json.get('data', [])}
                 all_labs_payload = {'ay': ay, 'sub_code': code, 'action': 'get_exp_list'}
                 details_response = s.post(details_url, data=all_labs_payload, timeout=10)
-                details_soup = BeautifulSoup(details_response.text, 'lxml')
+                details_soup = BeautifulSoup(details_response.text, 'html.parser')
                 table = details_soup.find('table')
                 if not table: continue
                 for row in table.find_all('tr')[1:]:
@@ -466,93 +465,133 @@ def fetch_results(username, session_cookies):
     cached_data = get_data_from_cache(username, 'results')
     if cached_data: return cached_data
 
-    status, response = fetch_secure_page(session_cookies, 'https://samvidha.iare.ac.in/home?action=g_stud_results')
+    # status, response = fetch_secure_page(session_cookies, 'https://samvidha.iare.ac.in/home?action=g_stud_results')
+    status, response = fetch_secure_page(session_cookies, 'https://samvidha.iare.ac.in/home?action=credit_register')
     if status != "SUCCESS": return {"error": status}
 
     try:
-        soup = BeautifulSoup(response.text, 'lxml')
-        results = []
-        cgpa = 'N/A'
+        soup = BeautifulSoup(response.text, 'html.parser')
+        # results = []
+        # cgpa = 'N/A'
+        semesters_data = []
+        final_cgpa = 'N/A'
 
-        table = soup.find('table', class_='table-bordered')
-        if table:
-            for row in table.find_all('tr')[1:]:
-                cells = [cell.get_text(strip=True) for cell in row.find_all('td')]
-                if len(cells) >= 10:
-                    results.append({
-                        'semester': cells[1],
-                        'sgpa': cells[9]
-                    })
+        # table = soup.find('table', class_='table-bordered')
+        # if table:
+        #     for row in table.find_all('tr')[1:]:
+        #         cells = [cell.get_text(strip=True) for cell in row.find_all('td')]
+        #         if len(cells) >= 10:
+        #             results.append({
+        #                 'semester': cells[1],
+        #                 'sgpa': cells[9]
+        #             })
+        # Find all semester header rows
+        semester_headers = soup.find_all('tr', class_='text-center bg-lightblue disabled')
 
-        cgpa_element = soup.find('h3', class_='text-center')
-        if cgpa_element and 'CGPA' in cgpa_element.text:
-            cgpa = cgpa_element.text.split(':')[-1].strip()
+        # cgpa_element = soup.find('h3', class_='text-center')
+        # if cgpa_element and 'CGPA' in cgpa_element.text:
+        #     cgpa = cgpa_element.text.split(':')[-1].strip()
+        for header in semester_headers:
+            semester_name_raw = header.get_text(strip=True)
+             
+             # Find the SGPA for this semester
+            sgpa_row = header.find_next('tr', class_='bg-danger')
+            if sgpa_row:
+                sgpa_text = sgpa_row.get_text(strip=True)
+                if ':' in sgpa_text:
+                    sgpa_value = sgpa_text.split(':')[-1].strip()
+                    if sgpa_value and sgpa_value != '-':
+                        semesters_data.append({
+                            'semester': semester_name_raw.replace(' SEMESTER', ''),
+                            'sgpa': sgpa_value
+                        })
 
-        results_data = {'semesters': results, 'cgpa': cgpa}
+        # results_data = {'semesters': results, 'cgpa': cgpa}
+        # Find the VERY LAST 'bg-teal' row for the final CGPA
+        all_cgpa_rows = soup.find_all('tr', class_='bg-teal')
+        if all_cgpa_rows:
+            last_cgpa_row = all_cgpa_rows[-1]
+            cgpa_text = last_cgpa_row.get_text(strip=True)
+            if ':' in cgpa_text:
+                cgpa_value = cgpa_text.split(':')[-1].strip()
+                if cgpa_value and cgpa_value != '-':
+                     final_cgpa = cgpa_value
+
+        results_data = {'semesters': semesters_data, 'cgpa': final_cgpa}
         set_data_in_cache(username, 'results', results_data)
         return results_data
     except Exception as e:
         return {"error": f"Failed to parse results HTML: {e}"}
 
 def fetch_attendance_register(username, session_cookies):
-     cached_data = get_data_from_cache(username, 'attendance_register')
-     if cached_data:
-         return cached_data
-     status, response = fetch_secure_page(session_cookies, 'https://samvidha.iare.ac.in/home?action=course_content')
-     if status != "SUCCESS":
-         return {"error": status}
-     try:
-         soup = BeautifulSoup(response.text, 'lxml')
-         table = soup.find('table', class_='table-sm')
-         if not table or not table.tbody:
-             return {"error": "Could not find attendance register table."}
-         all_subjects = set()
-         all_dates = set()
-         attendance_data = {}
-         current_subject = None
-         rows = table.tbody.find_all('tr')
-         for row in rows:
-             header_cell = row.find('th', class_='bg-pink')
-             if header_cell:
-                 full_subject_name = header_cell.get_text(strip=True).split('-', 1)[-1].strip()
-                 current_subject = full_subject_name
-                 if current_subject not in attendance_data:
-                     attendance_data[current_subject] = {}
-                     all_subjects.add(current_subject)
-                 continue
-             cells = row.find_all('td')
-             if len(cells) >= 5 and current_subject:
-                 date_str = cells[1].get_text(strip=True)
-                 status = cells[4].get_text(strip=True)
-                 if date_str and status in ('PRESENT', 'ABSENT'):
-                     try:
-                         date_obj = datetime.strptime(date_str, '%d %b, %Y')
-                         formatted_date = date_obj.strftime('%Y-%m-%d')
-                         all_dates.add(formatted_date)
-                         attendance_data[current_subject][formatted_date] = status
-                     except ValueError:
-                         continue
-         
-         sorted_subjects = sorted(list(all_subjects))
-         sorted_dates = sorted(list(all_dates), reverse=True)
-         final_register = {}
-         for subject in sorted_subjects:
-             final_register[subject] = []
-             for date in sorted_dates:
-                 status = attendance_data.get(subject, {}).get(date, 'N/A')
-                 final_register[subject].append(status)
-         result = {
-             "subjects": sorted_subjects,
-             "dates": sorted_dates,
-             "register": final_register
-         }
-         
-         set_data_in_cache(username, 'attendance_register', result)
-         return result
-     except Exception as e:
-         import traceback
-         print(traceback.format_exc())
-         return {"error": f"Failed to parse attendance register: {e}"}
+    cached_data = get_data_from_cache(username, 'attendance_register')
+    if cached_data:
+        return cached_data
+
+    status, response = fetch_secure_page(session_cookies, 'https://samvidha.iare.ac.in/home?action=course_content')
+    if status != "SUCCESS":
+        return {"error": status}
+
+    try:
+        soup = BeautifulSoup(response.text, 'html.parser')
+        table = soup.find('table', class_='table-sm')
+        if not table or not table.tbody:
+            return {"error": "Could not find attendance register table."}
+
+        all_subjects = set()
+        all_dates = set()
+        attendance_data = {}
+        current_subject = None
+
+        rows = table.tbody.find_all('tr')
+        for row in rows:
+            header_cell = row.find('th', class_='bg-pink')
+            if header_cell:
+                full_subject_name = header_cell.get_text(strip=True).split('-', 1)[-1].strip()
+                current_subject = full_subject_name
+                if current_subject not in attendance_data:
+                    attendance_data[current_subject] = {}
+                    all_subjects.add(current_subject)
+                continue
+
+            cells = row.find_all('td')
+            if len(cells) >= 5 and current_subject:
+                date_str = cells[1].get_text(strip=True)
+                status = cells[4].get_text(strip=True)
+                if date_str and status in ('PRESENT', 'ABSENT'):
+                    try:
+                        date_obj = datetime.strptime(date_str, '%d %b, %Y')
+                        formatted_date = date_obj.strftime('%Y-%m-%d')
+                        all_dates.add(formatted_date)
+                        if formatted_date not in attendance_data[current_subject]:
+                            attendance_data[current_subject][formatted_date] = []
+                        attendance_data[current_subject][formatted_date].append(status)
+                    except ValueError:
+                        continue
+
+        sorted_subjects = sorted(list(all_subjects))
+        sorted_dates = sorted(list(all_dates), reverse=True)
+
+        final_register = {}
+        for subject in sorted_subjects:
+            final_register[subject] = []
+            for date in sorted_dates:
+                status_list = attendance_data.get(subject, {}).get(date, 'N/A')
+                final_register[subject].append(status_list)
+
+        result = {
+            "subjects": sorted_subjects,
+            "dates": sorted_dates,
+            "register": final_register
+        }
+
+        set_data_in_cache(username, 'attendance_register', result)
+        return result
+    except Exception as e:
+        import traceback
+        print(traceback.format_exc())
+        return {"error": f"Failed to parse attendance register: {e}"}
+
 
 # =======================================================
 # 3. API ENDPOINTS FOR FLUTTER APP
